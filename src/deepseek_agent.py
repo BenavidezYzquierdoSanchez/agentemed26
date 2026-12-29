@@ -305,6 +305,40 @@ class DeepSeekMedicalAgent:
         except Exception as exc:
             raise RuntimeError(self._friendly_error(exc)) from exc
 
+
+    def ask_about_question(
+        self,
+        q: dict[str, Any],
+        solution: dict[str, Any] | None,
+        user_question: str,
+    ) -> str:
+        """Responde dudas puntuales desde la barra inferior de la Vista Examen."""
+        sol_ctx = ""
+        if solution:
+            sol_ctx = (
+                f"\nClave experta: {solution.get('clave_correcta')}\n"
+                f"Contexto previo: {(solution.get('contexto_clinico') or '')[:800]}"
+            )
+        sys_prompt = (
+            "Eres agentemed, tutor médico experto en ENAM y Residentado Médico (Perú). "
+            "Responde de forma clara, precisa y directa (máximo 1-2 párrafos breves con viñetas si ayuda) "
+            "a la consulta puntual del estudiante sobre esta pregunta.\n\n"
+            f"{format_question_prompt(q)}{sol_ctx}"
+        )
+        try:
+            resp = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": user_question},
+                ],
+                max_tokens=900,
+                **({"temperature": 0.25} if self.model == "deepseek-chat" else {}),
+            )
+            return (resp.choices[0].message.content or "").strip()
+        except Exception as exc:
+            raise RuntimeError(self._friendly_error(exc)) from exc
+
     def solve_batch_keys(
         self,
         questions: list[dict[str, Any]],

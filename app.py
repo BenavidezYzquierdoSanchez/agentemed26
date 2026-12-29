@@ -1,8 +1,10 @@
 """
 agentemed — Interfaz Profesional Minimalista Azul-Verde
-- Vista Examen (Formulario interactivo paso a paso, simulacro cronometrado, pista, consulta en línea y exportación)
-- Vista Chat en Vivo (Tutor socrático / Chat clínico en streaming estilo Gemini/ChatGPT con respuesta y contexto)
-Banco precargado: 4,420 preguntas oficiales (Residentado Médico CONAREME/EXUN 2015–2025 + ENAM ASPEFAM 2020–2026).
+Integra 3 experiencias fluidas sobre un banco oficial de 4,420 preguntas médicas
+(Residentado Médico CONAREME/EXUN 2015–2025 + ENAM ASPEFAM 2020–2026) con DeepSeek API:
+  1. Vista Examen + Panel Lateral "Tutor Socrático en Vivo" (Split View contextual en tiempo real)
+  2. Vista Examen Enfocada (tarjeta centrada + consulta en línea, con 1 clic para ocultar/mostrar el panel lateral)
+  3. Chat Tutor Socrático en Pantalla Completa (estilo Gemini / ChatGPT con historial multi-sesión y streaming)
 """
 
 from __future__ import annotations
@@ -44,7 +46,7 @@ st.set_page_config(
 )
 
 # ---------------------------------------------------------------------------
-# CSS Profesional Minimalista Azul–Verde (inspirado en las vistas de referencia)
+# CSS Minimalista Profesional Azul–Verde (Split View + Chat Fullscreen)
 # ---------------------------------------------------------------------------
 AGENTEMED_CSS = """
 <style>
@@ -62,7 +64,6 @@ AGENTEMED_CSS = """
         --am-border: #E2E8F0;
         --am-ink: #0F172A;
         --am-muted: #64748B;
-        --am-tint: #F0FDFA;
     }
 
     html, body, [class*="css"] {
@@ -74,15 +75,14 @@ AGENTEMED_CSS = """
         color: var(--am-ink);
     }
 
-    /* Limpiar espacio superior sin ocultar el botón de colapsar sidebar */
     header[data-testid="stHeader"] {
         background: rgba(244, 247, 250, 0.0);
-        height: 2.2rem;
+        height: 2.0rem;
     }
     .block-container {
-        padding-top: 1.1rem !important;
-        padding-bottom: 2.5rem !important;
-        max-width: 1180px;
+        padding-top: 1.0rem !important;
+        padding-bottom: 2.0rem !important;
+        max-width: 1380px;
     }
 
     /* Sidebar blanco limpio tipo SaaS */
@@ -91,16 +91,16 @@ AGENTEMED_CSS = """
         border-right: 1px solid var(--am-border);
     }
     section[data-testid="stSidebar"] > div:first-child {
-        padding-top: 1.1rem;
+        padding-top: 1.0rem;
     }
 
     /* Marca en Sidebar */
-    .am-brand-row {
+    .am-brand-wrap {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding-bottom: 0.9rem;
-        margin-bottom: 0.9rem;
+        padding-bottom: 0.75rem;
+        margin-bottom: 0.75rem;
         border-bottom: 1px solid #F1F5F9;
     }
     .am-brand-left {
@@ -119,34 +119,58 @@ AGENTEMED_CSS = """
         justify-content: center;
         font-weight: 800;
         font-size: 1rem;
-        box-shadow: 0 3px 10px rgba(13, 148, 136, 0.28);
+        box-shadow: 0 3px 10px rgba(13, 148, 136, 0.25);
     }
     .am-brand-name {
         font-size: 1.18rem;
         font-weight: 800;
         color: var(--am-navy);
         letter-spacing: -0.4px;
+        line-height: 1.1;
     }
     .am-brand-name span {
         color: var(--am-teal);
+    }
+    .am-brand-sub {
+        font-size: 0.73rem;
+        color: #64748B;
+        font-weight: 500;
     }
     .am-badge-pill {
         background: #ECFEFF;
         color: #0E7490;
         border: 1px solid #CFFAFE;
         border-radius: 999px;
-        padding: 0.16rem 0.6rem;
-        font-size: 0.72rem;
+        padding: 0.14rem 0.56rem;
+        font-size: 0.7rem;
         font-weight: 700;
     }
 
     .am-side-label {
-        font-size: 0.7rem;
+        font-size: 0.69rem;
         font-weight: 700;
         letter-spacing: 0.07em;
         text-transform: uppercase;
         color: #94A3B8;
-        margin: 0.9rem 0 0.45rem 0;
+        margin: 0.85rem 0 0.4rem 0;
+    }
+
+    /* Radio de Modo de Interfaz estilo tarjetas (como en la referencia) */
+    section[data-testid="stSidebar"] div[role="radiogroup"] {
+        gap: 0.42rem !important;
+    }
+    section[data-testid="stSidebar"] div[role="radiogroup"] label {
+        background: #FFFFFF;
+        border: 1.5px solid #E2E8F0;
+        border-radius: 10px;
+        padding: 0.48rem 0.75rem !important;
+        transition: all 0.15s ease;
+        width: 100%;
+    }
+    section[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked) {
+        background: #F0FDFA !important;
+        border-color: #0D9488 !important;
+        box-shadow: 0 1px 6px rgba(13, 148, 136, 0.14);
     }
 
     /* Tarjeta de archivo fuente en Sidebar */
@@ -154,45 +178,54 @@ AGENTEMED_CSS = """
         background: #F8FAFC;
         border: 1px solid #E2E8F0;
         border-radius: 10px;
-        padding: 0.55rem 0.72rem;
-        margin-bottom: 0.45rem;
+        padding: 0.5rem 0.68rem;
+        margin-bottom: 0.42rem;
         display: flex;
         align-items: center;
-        gap: 0.55rem;
+        justify-content: space-between;
+        gap: 0.5rem;
     }
-    .am-file-ico {
-        font-size: 1rem;
-        color: var(--am-teal);
+    .am-file-left {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        min-width: 0;
     }
     .am-file-title {
-        font-size: 0.8rem;
+        font-size: 0.78rem;
         font-weight: 600;
         color: #1E293B;
-        line-height: 1.25;
-        word-break: break-word;
+        line-height: 1.2;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
     .am-file-meta {
-        font-size: 0.71rem;
-        color: #0D9488;
-        font-weight: 600;
+        font-size: 0.7rem;
+        color: #64748B;
+    }
+    .am-file-ok {
+        color: #10B981;
+        font-weight: 800;
+        font-size: 0.85rem;
     }
 
-    /* Widget de Dominio del Tema (pie del sidebar) */
+    /* Widget Dominio del Tema (pie del sidebar) */
     .am-mastery-box {
         background: #F8FAFC;
         border: 1px solid #E2E8F0;
         border-radius: 12px;
-        padding: 0.8rem 0.9rem;
-        margin-top: 0.8rem;
+        padding: 0.72rem 0.85rem;
+        margin-top: 0.85rem;
     }
     .am-mastery-top {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        font-size: 0.8rem;
+        font-size: 0.78rem;
         font-weight: 600;
         color: #334155;
-        margin-bottom: 0.45rem;
+        margin-bottom: 0.4rem;
     }
     .am-mastery-bar {
         width: 100%;
@@ -200,7 +233,7 @@ AGENTEMED_CSS = """
         background: #E2E8F0;
         border-radius: 999px;
         overflow: hidden;
-        margin-bottom: 0.55rem;
+        margin-bottom: 0.45rem;
     }
     .am-mastery-fill {
         height: 100%;
@@ -212,9 +245,9 @@ AGENTEMED_CSS = """
         display: inline-block;
         background: #E0F2FE;
         color: #0B4F6C;
-        font-size: 0.72rem;
+        font-size: 0.7rem;
         font-weight: 700;
-        padding: 0.16rem 0.58rem;
+        padding: 0.14rem 0.55rem;
         border-radius: 999px;
     }
 
@@ -223,14 +256,16 @@ AGENTEMED_CSS = """
         background: #FFFFFF;
         border: 1px solid var(--am-border);
         border-radius: 14px;
-        padding: 0.7rem 1.15rem;
-        margin-bottom: 1.1rem;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        flex-wrap: wrap;
-        gap: 0.75rem;
+        padding: 0.72rem 1.1rem;
+        margin-bottom: 0.85rem;
         box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+    }
+    .am-topbar-row1 {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.6rem;
+        flex-wrap: wrap;
     }
     .am-topbar-title {
         font-size: 0.98rem;
@@ -238,42 +273,32 @@ AGENTEMED_CSS = """
         color: #0F172A;
         display: flex;
         align-items: center;
-        gap: 0.55rem;
-        flex-wrap: wrap;
+        gap: 0.5rem;
     }
     .am-topbar-sub {
-        font-size: 0.78rem;
+        font-size: 0.76rem;
         color: #64748B;
         margin-top: 0.1rem;
     }
-    .am-live-dot {
-        width: 9px;
-        height: 9px;
-        border-radius: 50%;
-        background: #10B981;
-        display: inline-block;
-        box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+    .am-topbar-row2 {
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+        margin-top: 0.48rem;
     }
     .am-green-pill {
         background: #ECFDF5;
         color: #047857;
         border: 1px solid #A7F3D0;
         border-radius: 999px;
-        padding: 0.16rem 0.65rem;
-        font-size: 0.76rem;
+        padding: 0.13rem 0.62rem;
+        font-size: 0.74rem;
         font-weight: 700;
-    }
-    .am-prog-wrap {
-        display: flex;
-        align-items: center;
-        gap: 0.65rem;
-        font-size: 0.82rem;
-        font-weight: 600;
-        color: #475569;
+        white-space: nowrap;
     }
     .am-prog-track {
-        width: 130px;
-        height: 7px;
+        flex: 1;
+        height: 6px;
         background: #E2E8F0;
         border-radius: 999px;
         overflow: hidden;
@@ -283,30 +308,44 @@ AGENTEMED_CSS = """
         background: var(--am-grad);
         border-radius: 999px;
     }
+    .am-timer-txt {
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: #475569;
+        white-space: nowrap;
+    }
+    .am-live-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #10B981;
+        display: inline-block;
+        box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+    }
 
-    /* Tarjetas contenedoras nativas de Streamlit (st.container(border=True)) */
+    /* Tarjetas contenedoras nativas de Streamlit */
     div[data-testid="stVerticalBlockBorderWrapper"] {
         background-color: #FFFFFF !important;
         border: 1px solid #E2E8F0 !important;
         border-radius: 16px !important;
         box-shadow: 0 2px 12px rgba(11, 61, 96, 0.04) !important;
-        padding: 0.35rem 0.55rem !important;
+        padding: 0.35rem 0.5rem !important;
     }
 
-    /* Etiqueta superior de pregunta */
+    /* Etiqueta y enunciado de pregunta */
     .am-q-kicker {
-        font-size: 0.73rem;
+        font-size: 0.72rem;
         font-weight: 700;
         letter-spacing: 0.06em;
         text-transform: uppercase;
         color: #0D9488;
     }
     .am-q-stem {
-        font-size: 1.07rem;
+        font-size: 1.06rem;
         font-weight: 700;
-        line-height: 1.52;
+        line-height: 1.5;
         color: #0F172A;
-        margin: 0.45rem 0 0.95rem 0;
+        margin: 0.42rem 0 0.85rem 0;
     }
 
     /* Feedback AI dentro de la tarjeta de examen */
@@ -314,77 +353,151 @@ AGENTEMED_CSS = """
         background: #ECFDF5;
         border: 1px solid #A7F3D0;
         border-radius: 12px;
-        padding: 0.95rem 1.1rem;
-        margin-top: 0.75rem;
+        padding: 0.9rem 1.05rem;
+        margin-top: 0.7rem;
         display: flex;
-        gap: 0.8rem;
+        gap: 0.75rem;
         align-items: flex-start;
     }
     .am-fb-err {
         background: #FEF2F2;
         border: 1px solid #FECACA;
         border-radius: 12px;
-        padding: 0.95rem 1.1rem;
-        margin-top: 0.75rem;
+        padding: 0.9rem 1.05rem;
+        margin-top: 0.7rem;
         display: flex;
-        gap: 0.8rem;
+        gap: 0.75rem;
         align-items: flex-start;
     }
     .am-fb-hint {
         background: #F0FDFA;
         border: 1px dashed #14B8A6;
         border-radius: 12px;
-        padding: 0.8rem 1rem;
-        margin: 0.55rem 0;
+        padding: 0.75rem 0.95rem;
+        margin: 0.5rem 0;
         color: #115E59;
-        font-size: 0.9rem;
+        font-size: 0.88rem;
     }
     .am-ai-circle {
-        min-width: 30px;
-        width: 30px;
-        height: 30px;
+        min-width: 28px;
+        width: 28px;
+        height: 28px;
         border-radius: 50%;
         background: var(--am-grad);
         color: #FFFFFF;
-        font-size: 0.74rem;
+        font-size: 0.72rem;
         font-weight: 800;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        box-shadow: 0 2px 6px rgba(13, 148, 136, 0.25);
+        box-shadow: 0 2px 6px rgba(13, 148, 136, 0.24);
         margin-top: 2px;
     }
-    .am-ai-circle-ok {
-        background: linear-gradient(135deg, #059669 0%, #10B981 100%);
+    .am-ai-circle-ok { background: linear-gradient(135deg, #059669 0%, #10B981 100%); }
+    .am-ai-circle-err { background: linear-gradient(135deg, #DC2626 0%, #EF4444 100%); }
+    .am-fb-title-ok { font-weight: 700; color: #047857; font-size: 0.92rem; margin-bottom: 0.18rem; }
+    .am-fb-title-err { font-weight: 700; color: #B91C1C; font-size: 0.92rem; margin-bottom: 0.18rem; }
+    .am-fb-body { font-size: 0.88rem; line-height: 1.48; color: #1E293B; }
+    .am-fb-ref { font-size: 0.75rem; color: #0F766E; font-weight: 600; margin-top: 0.3rem; }
+
+    /* ---- PANEL DERECHO: TUTOR SOCRÁTICO EN VIVO (Estilo Referencia 3) ---- */
+    .am-tutor-hdr {
+        border-bottom: 1px solid #F1F5F9;
+        padding-bottom: 0.65rem;
+        margin-bottom: 0.65rem;
     }
-    .am-ai-circle-err {
-        background: linear-gradient(135deg, #DC2626 0%, #EF4444 100%);
-    }
-    .am-fb-title-ok {
-        font-weight: 700;
-        color: #047857;
+    .am-tutor-title {
         font-size: 0.95rem;
-        margin-bottom: 0.2rem;
-    }
-    .am-fb-title-err {
         font-weight: 700;
-        color: #B91C1C;
-        font-size: 0.95rem;
-        margin-bottom: 0.2rem;
+        color: #0F172A;
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
     }
-    .am-fb-body {
-        font-size: 0.9rem;
-        line-height: 1.5;
+    .am-tutor-sub {
+        font-size: 0.75rem;
+        color: #64748B;
+        margin-top: 0.12rem;
+    }
+    .am-side-msg-user {
+        display: flex;
+        gap: 0.55rem;
+        align-items: flex-start;
+        margin-bottom: 0.75rem;
+    }
+    .am-side-av-u {
+        min-width: 28px;
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        background: #E0F2FE;
+        color: #0B3D60;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.85rem;
+        margin-top: 2px;
+    }
+    .am-side-bubble-u {
+        background: #F1F5F9;
+        border: 1px solid #E2E8F0;
+        border-radius: 12px;
+        padding: 0.62rem 0.82rem;
+        font-size: 0.85rem;
+        line-height: 1.44;
+        color: #0F172A;
+        flex: 1;
+    }
+    .am-side-time {
+        font-size: 0.68rem;
+        color: #94A3B8;
+        text-align: right;
+        margin-top: 0.25rem;
+    }
+    .am-side-msg-ai {
+        display: flex;
+        gap: 0.55rem;
+        align-items: flex-start;
+        margin-bottom: 0.8rem;
+    }
+    .am-side-av-ai {
+        min-width: 28px;
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        background: var(--am-grad);
+        color: #FFFFFF;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.78rem;
+        font-weight: 700;
+        margin-top: 2px;
+    }
+    .am-side-bubble-ai {
+        background: #F8FAFC;
+        border: 1px solid #E2EDF2;
+        border-left: 3px solid #0D9488;
+        border-radius: 12px;
+        padding: 0.68rem 0.85rem;
+        font-size: 0.85rem;
+        line-height: 1.48;
         color: #1E293B;
+        flex: 1;
     }
-    .am-fb-ref {
-        font-size: 0.77rem;
-        color: #0F766E;
-        font-weight: 600;
-        margin-top: 0.35rem;
+    .am-tutor-empty {
+        background: #F8FAFC;
+        border: 1px dashed #CBD5E1;
+        border-radius: 12px;
+        padding: 1rem 0.9rem;
+        text-align: center;
+        color: #64748B;
+        font-size: 0.82rem;
+        line-height: 1.45;
+        margin: 0.4rem 0 0.7rem 0;
     }
 
-    /* Burbujas del Chat en Vivo */
+    /* ---- BURBUJAS CHAT EN PANTALLA COMPLETA (Estilo Referencia 2) ---- */
     .am-user-row {
         display: flex;
         justify-content: flex-end;
@@ -396,7 +509,7 @@ AGENTEMED_CSS = """
         padding: 0.85rem 1.15rem;
         border-radius: 16px 16px 4px 16px;
         max-width: 76%;
-        font-size: 0.94rem;
+        font-size: 0.93rem;
         line-height: 1.5;
         box-shadow: 0 4px 14px rgba(11, 92, 138, 0.22);
         word-wrap: break-word;
@@ -407,33 +520,33 @@ AGENTEMED_CSS = """
         align-items: center;
         flex-wrap: wrap;
         gap: 0.4rem;
-        padding-bottom: 0.45rem;
-        margin-bottom: 0.55rem;
+        padding-bottom: 0.42rem;
+        margin-bottom: 0.5rem;
         border-bottom: 1px solid #F1F5F9;
     }
     .am-ai-tag {
         background: #ECFDF5;
         color: #047857;
         border-radius: 999px;
-        padding: 0.16rem 0.62rem;
-        font-size: 0.74rem;
+        padding: 0.14rem 0.6rem;
+        font-size: 0.73rem;
         font-weight: 700;
     }
     .am-ai-ref {
-        font-size: 0.76rem;
+        font-size: 0.75rem;
         color: #64748B;
         font-weight: 500;
     }
 
-    /* Botones generales y botones primarios azul-verde */
+    /* Botones generales y primarios azul-verde */
     div.stButton > button {
         border-radius: 10px !important;
         font-weight: 600 !important;
-        font-size: 0.87rem !important;
+        font-size: 0.84rem !important;
         border: 1px solid #E2E8F0 !important;
         background-color: #FFFFFF !important;
         color: #1E293B !important;
-        transition: all 0.16s ease !important;
+        transition: all 0.15s ease !important;
     }
     div.stButton > button:hover {
         border-color: #0D9488 !important;
@@ -444,25 +557,25 @@ AGENTEMED_CSS = """
         background: var(--am-grad) !important;
         color: #FFFFFF !important;
         border: none !important;
-        box-shadow: 0 3px 10px rgba(13, 148, 136, 0.24) !important;
+        box-shadow: 0 3px 10px rgba(13, 148, 136, 0.22) !important;
     }
     div.stButton > button[kind="primary"]:hover {
         background: var(--am-grad-hover) !important;
         color: #FFFFFF !important;
     }
 
-    /* Botones de opciones dentro del formulario de preguntas: alineados a la izquierda */
+    /* Botones de alternativas del formulario de preguntas */
     .am-opt-zone div.stButton > button {
         justify-content: flex-start !important;
         text-align: left !important;
-        padding: 0.78rem 1.05rem !important;
-        border-radius: 12px !important;
+        padding: 0.72rem 0.98rem !important;
+        border-radius: 11px !important;
         font-weight: 500 !important;
-        font-size: 0.94rem !important;
-        line-height: 1.4 !important;
+        font-size: 0.92rem !important;
+        line-height: 1.38 !important;
         white-space: normal !important;
         height: auto !important;
-        min-height: 48px !important;
+        min-height: 46px !important;
     }
     .am-opt-zone div.stButton > button[kind="primary"] {
         background: #F0FDFA !important;
@@ -472,9 +585,9 @@ AGENTEMED_CSS = """
         box-shadow: 0 2px 8px rgba(13, 148, 136, 0.12) !important;
     }
 
-    /* Botón oscuro "Consultar" dentro del formulario en línea */
+    /* Botón de envío dentro de formularios en línea */
     div[data-testid="stFormSubmitButton"] > button {
-        background: #0B3D60 !important;
+        background: var(--am-grad) !important;
         color: #FFFFFF !important;
         border: none !important;
         border-radius: 10px !important;
@@ -482,10 +595,10 @@ AGENTEMED_CSS = """
         width: 100%;
     }
     div[data-testid="stFormSubmitButton"] > button:hover {
-        background: #0D9488 !important;
+        background: var(--am-grad-hover) !important;
     }
 
-    /* Chat input moderno estilo Gemini/ChatGPT */
+    /* Chat input inferior moderno */
     div[data-testid="stChatInput"] {
         background: #FFFFFF;
         border: 1px solid #CBD5E1;
@@ -498,27 +611,26 @@ AGENTEMED_CSS = """
         border-radius: 10px !important;
     }
 
-    /* Bienvenida elegante cuando el chat está vacío */
+    /* Bienvenida Chat pantalla completa */
     .am-welcome {
         text-align: center;
-        padding: 2.2rem 1rem 1.2rem 1rem;
+        padding: 2.0rem 1rem 1.0rem 1rem;
     }
     .am-welcome-icon {
-        width: 54px;
-        height: 54px;
-        border-radius: 16px;
+        width: 52px;
+        height: 52px;
+        border-radius: 15px;
         background: var(--am-grad);
         color: #FFFFFF;
-        font-size: 1.5rem;
-        font-weight: 800;
+        font-size: 1.45rem;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        margin-bottom: 0.75rem;
-        box-shadow: 0 8px 22px rgba(13, 148, 136, 0.28);
+        margin-bottom: 0.7rem;
+        box-shadow: 0 8px 22px rgba(13, 148, 136, 0.25);
     }
     .am-welcome h2 {
-        font-size: 1.55rem;
+        font-size: 1.5rem;
         font-weight: 800;
         color: #0B3D60;
         margin: 0 0 0.35rem 0;
@@ -526,7 +638,7 @@ AGENTEMED_CSS = """
     }
     .am-welcome p {
         color: #64748B;
-        font-size: 0.93rem;
+        font-size: 0.92rem;
         max-width: 560px;
         margin: 0 auto;
         line-height: 1.5;
@@ -541,7 +653,7 @@ CACHE_PATH = os.path.join("data", "cache_respuestas.json")
 
 
 # ---------------------------------------------------------------------------
-# Carga y estado
+# Carga y utilidades de estado
 # ---------------------------------------------------------------------------
 @st.cache_data(show_spinner="Cargando banco médico de agentemed...")
 def load_initial_bank(json_path: str, pdf_folder: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -593,11 +705,9 @@ def get_cached_rag(bank: list[dict[str, Any]]) -> MedicalExamRAG:
 def _make_initial_exam(bank: list[dict[str, Any]], n: int = 10) -> list[dict[str, Any]]:
     if not bank:
         return []
-    # Preferimos incluir primero preguntas con clave oficial o recientes para una experiencia inmediata
     official = [q for q in bank if q.get("clave_oficial")]
     pool = official if len(official) >= n else list(bank)
-    picked = random.sample(pool, min(n, len(pool)))
-    return picked
+    return random.sample(pool, min(n, len(pool)))
 
 
 def init_state() -> None:
@@ -613,10 +723,12 @@ def init_state() -> None:
         st.session_state.model_option = "deepseek-chat"
     if "view" not in st.session_state:
         st.session_state.view = "exam"  # "exam" | "chat" | "analytics"
+    if "show_side_tutor" not in st.session_state:
+        st.session_state.show_side_tutor = True  # Split View activo por defecto (Referencia 3)
     if "uploaded_docs_meta" not in st.session_state:
         st.session_state.uploaded_docs_meta = []
 
-    # Progreso y dominio
+    # Progreso y dominio del tema
     if "answered_total" not in st.session_state:
         st.session_state.answered_total = 0
     if "answered_correct" not in st.session_state:
@@ -630,7 +742,7 @@ def init_state() -> None:
 
     # Estado Vista Examen
     if "exam_title" not in st.session_state:
-        st.session_state.exam_title = "Banco Oficial ENAM & Residentado"
+        st.session_state.exam_title = "ENAM & Residentado Médico"
     if "exam_agent_mode" not in st.session_state:
         st.session_state.exam_agent_mode = "Tutor Interactivo (Paso a paso)"
     if "exam_questions" not in st.session_state:
@@ -653,10 +765,13 @@ def init_state() -> None:
         st.session_state.hints_cache = {}
     if "twin_cache" not in st.session_state:
         st.session_state.twin_cache = {}
-    if "inline_qa" not in st.session_state:
-        st.session_state.inline_qa = {}  # qid -> list of (q_user, a_ai)
+    # Historial contextual del panel derecho "Tutor Socrático en Vivo" por cada pregunta
+    if "side_tutor_chats" not in st.session_state:
+        st.session_state.side_tutor_chats = {}  # qid -> list[{"role", "content", "time"}]
+    if "pending_side_prompt" not in st.session_state:
+        st.session_state.pending_side_prompt = None
 
-    # Estado Vista Chat en Vivo (multi-sesión)
+    # Estado Vista Chat Pantalla Completa (multi-sesión)
     if "chat_sessions" not in st.session_state:
         st.session_state.chat_sessions = {
             "ses_1": {
@@ -667,8 +782,6 @@ def init_state() -> None:
         }
     if "active_session_id" not in st.session_state:
         st.session_state.active_session_id = "ses_1"
-    if "chat_filter_cat" not in st.session_state:
-        st.session_state.chat_filter_cat = "Todas"
     if "chat_filter_esp" not in st.session_state:
         st.session_state.chat_filter_esp = "Todas"
     if "pending_chat_prompt" not in st.session_state:
@@ -683,8 +796,6 @@ bank_all = st.session_state.bank
 categories_loaded = sorted(list({q.get("categoria", "Banco Médico") for q in bank_all}))
 specialties_loaded = sorted(list({q.get("especialidad", "Medicina Interna") for q in bank_all}))
 exams_loaded = sorted(list({q["examen"] for q in bank_all}))
-years_avail = sorted(list({int(q.get("anio", 2025)) for q in bank_all})) if bank_all else [2025]
-min_yr, max_yr = min(years_avail), max(years_avail)
 res_count = sum(1 for q in bank_all if "Residentado" in q.get("categoria", ""))
 enam_count = sum(1 for q in bank_all if "ENAM" in q.get("categoria", ""))
 
@@ -692,7 +803,7 @@ enam_count = sum(1 for q in bank_all if "ENAM" in q.get("categoria", ""))
 def get_agent(model_override: str | None = None) -> DeepSeekMedicalAgent | None:
     key = st.session_state.get("api_key", "").strip()
     if not key:
-        st.warning("Configura tu **DeepSeek API Key** haciendo clic en el botón **⚙️ API / Modelo** en la esquina superior derecha.")
+        st.warning("Configura tu **DeepSeek API Key** en el botón **⚙️ DeepSeek** (esquina superior derecha).")
         return None
     return DeepSeekMedicalAgent(api_key=key, model=model_override or st.session_state.model_option)
 
@@ -708,9 +819,17 @@ def record_mastery(qid: str, is_correct: bool) -> None:
             st.session_state.wrong_ids.append(qid)
 
 
-def render_settings_popover() -> None:
+def _format_inline_md(text: str) -> str:
+    """Convierte negritas **texto** y saltos de línea a HTML seguro para las tarjetas compactas del Tutor lateral."""
+    safe = html.escape(text)
+    safe = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", safe)
+    safe = safe.replace("\n", "<br>")
+    return safe
+
+
+def render_settings_popover(key_prefix: str = "top") -> None:
     has_key = bool(st.session_state.api_key.strip())
-    label = "⚙️ DeepSeek" if has_key else "🔑 Configurar API"
+    label = "⚙️ DeepSeek" if has_key else "🔑 API Key"
     with st.popover(label, use_container_width=True):
         st.markdown("##### Conexión DeepSeek IA")
         api_in = st.text_input(
@@ -718,7 +837,7 @@ def render_settings_popover() -> None:
             value=st.session_state.api_key,
             type="password",
             placeholder="sk-...",
-            key="pop_api_key",
+            key=f"{key_prefix}_pop_api",
         )
         if api_in != st.session_state.api_key:
             st.session_state.api_key = api_in.strip()
@@ -728,29 +847,29 @@ def render_settings_popover() -> None:
             options=["deepseek-chat", "deepseek-reasoner"],
             index=0 if st.session_state.model_option == "deepseek-chat" else 1,
             format_func=lambda m: "deepseek-chat (V3 · Rápido)" if m == "deepseek-chat" else "deepseek-reasoner (R1 · Razonamiento)",
-            key="pop_model_sel",
+            key=f"{key_prefix}_pop_mod",
         )
         st.session_state.model_option = mod_in
 
         c1, c2 = st.columns(2)
         with c1:
-            if st.button("Probar conexión", key="pop_test_api", use_container_width=True):
+            if st.button("Probar API", key=f"{key_prefix}_pop_test", use_container_width=True):
                 ag = get_agent()
                 if ag:
                     with st.spinner("Conectando..."):
                         ok, msg = ag.test_connection()
                     (st.success if ok else st.error)(msg)
         with c2:
-            if st.button("📊 Banco & Datos", key="pop_open_analytics", use_container_width=True):
+            if st.button("📊 Banco & Datos", key=f"{key_prefix}_pop_data", use_container_width=True):
                 st.session_state.view = "analytics"
                 st.rerun()
 
-        st.caption(f"Caché IA local: **{len(st.session_state.cache_sol)}** soluciones · Errores guardados: **{len(st.session_state.wrong_ids)}**")
+        st.caption(f"Caché IA: **{len(st.session_state.cache_sol)}** · Errores: **{len(st.session_state.wrong_ids)}**")
 
 
 def render_export_popover(exam_qs: list[dict[str, Any]], chat_msgs: list[dict[str, Any]]) -> None:
-    with st.popover("⬇ Exportar Resumen", use_container_width=True):
-        st.markdown("##### Descargas listas para estudiar")
+    with st.popover("⬇ Exportar", use_container_width=True):
+        st.markdown("##### Exportar material")
         if exam_qs:
             html_blank = export_exam_html(st.session_state.exam_title, exam_qs, st.session_state.cache_sol, include_solutions=False)
             html_sol = export_exam_html(st.session_state.exam_title, exam_qs, st.session_state.cache_sol, include_solutions=True)
@@ -776,7 +895,7 @@ def render_export_popover(exam_qs: list[dict[str, Any]], chat_msgs: list[dict[st
                 use_container_width=True,
             )
         if chat_msgs:
-            md_lines = [f"# agentemed — Resumen de Sesión Clínica\n"]
+            md_lines = ["# agentemed — Resumen de Sesión Clínica\n"]
             for m in chat_msgs:
                 who = "Estudiante" if m["role"] == "user" else "agentemed (IA)"
                 md_lines.append(f"### {who}\n{m['content']}\n")
@@ -787,6 +906,28 @@ def render_export_popover(exam_qs: list[dict[str, Any]], chat_msgs: list[dict[st
                 mime="text/markdown",
                 use_container_width=True,
             )
+
+
+def render_mastery_widget() -> None:
+    tot_a = st.session_state.answered_total
+    cor_a = st.session_state.answered_correct
+    pct_dom = int(round((cor_a / tot_a) * 100)) if tot_a > 0 else 0
+    lvl = "Avanzado" if pct_dom >= 80 and tot_a >= 5 else ("Intermedio" if pct_dom >= 50 and tot_a >= 2 else "En progreso")
+    st.markdown(
+        f"""
+        <div class="am-mastery-box">
+            <div class="am-mastery-top">
+                <span>Dominio del tema:</span>
+                <span><strong>{pct_dom}%</strong> ({cor_a}/{tot_a})</span>
+            </div>
+            <div class="am-mastery-bar">
+                <div class="am-mastery-fill" style="width: {pct_dom}%;"></div>
+            </div>
+            <span class="am-level-pill">Nivel: {lvl}</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def process_uploaded_files(files: list[Any]) -> int:
@@ -822,16 +963,19 @@ def process_uploaded_files(files: list[Any]) -> int:
 
 
 # ===========================================================================
-# SIDEBAR DINÁMICO (se adapta fielmente a Vista Examen o Vista Chat en Vivo)
+# SIDEBAR UNIFICADO (con selector "Modo de Interfaz" igual a Referencia 3)
 # ===========================================================================
 with st.sidebar:
     badge_txt = "Examen" if st.session_state.view == "exam" else ("Chat" if st.session_state.view == "chat" else "Datos")
     st.markdown(
         f"""
-        <div class="am-brand-row">
+        <div class="am-brand-wrap">
             <div class="am-brand-left">
                 <div class="am-brand-icon">M</div>
-                <div class="am-brand-name">agente<span>med</span></div>
+                <div>
+                    <div class="am-brand-name">agente<span>med</span></div>
+                    <div class="am-brand-sub">Agente de Evaluación</div>
+                </div>
             </div>
             <span class="am-badge-pill">{badge_txt}</span>
         </div>
@@ -839,11 +983,27 @@ with st.sidebar:
         unsafe_allow_html=True,
     )
 
-    # ----- SIDEBAR MODO EXAMEN (Igual a la Imagen 1) -----
+    st.markdown('<div class="am-side-label">Modo de Interfaz</div>', unsafe_allow_html=True)
+    mode_options = ["📝 Vista Examen", "💬 Chat Tutor Socrático"]
+    cur_mode_idx = 1 if st.session_state.view == "chat" else 0
+    chosen_view_label = st.radio(
+        "Modo de Interfaz",
+        options=mode_options,
+        index=cur_mode_idx,
+        label_visibility="collapsed",
+        key="side_mode_radio",
+    )
+    if st.session_state.view != "analytics":
+        desired_view = "chat" if chosen_view_label.startswith("💬") else "exam"
+        if desired_view != st.session_state.view:
+            st.session_state.view = desired_view
+            st.rerun()
+
+    # ----- CONTROLES DEL SIDEBAR PARA VISTA EXAMEN -----
     if st.session_state.view == "exam":
         st.markdown('<div class="am-side-label">Material de Estudio</div>', unsafe_allow_html=True)
         up_side = st.file_uploader(
-            "Arrastra tu PDF o ZIP de exámenes",
+            "Sube tus apuntes o PDFs",
             type=["pdf", "zip", "json"],
             accept_multiple_files=True,
             label_visibility="collapsed",
@@ -859,11 +1019,14 @@ with st.sidebar:
         st.markdown(
             f"""
             <div class="am-file-chip">
-                <span class="am-file-ico">📄</span>
-                <div>
-                    <div class="am-file-title">Banco_Oficial_Medicina.json</div>
-                    <div class="am-file-meta">✓ {len(bank_all):,} preguntas (34 exámenes)</div>
+                <div class="am-file-left">
+                    <span>📄</span>
+                    <div style="min-width:0;">
+                        <div class="am-file-title">Banco_Oficial_Medicina.json</div>
+                        <div class="am-file-meta">{len(bank_all):,} preguntas · 34 exámenes</div>
+                    </div>
                 </div>
+                <span class="am-file-ok">✓</span>
             </div>
             """,
             unsafe_allow_html=True,
@@ -872,20 +1035,22 @@ with st.sidebar:
             st.markdown(
                 f"""
                 <div class="am-file-chip">
-                    <span class="am-file-ico">📎</span>
-                    <div>
-                        <div class="am-file-title">{html.escape(doc_m['name'])}</div>
-                        <div class="am-file-meta">✓ {html.escape(doc_m['info'])}</div>
+                    <div class="am-file-left">
+                        <span>📎</span>
+                        <div style="min-width:0;">
+                            <div class="am-file-title">{html.escape(doc_m['name'])}</div>
+                            <div class="am-file-meta">{html.escape(doc_m['info'])}</div>
+                        </div>
                     </div>
+                    <span class="am-file-ok">✓</span>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
 
-        st.markdown('<div class="am-side-label">Configuración del Examen</div>', unsafe_allow_html=True)
-
+        st.markdown('<div class="am-side-label">Configuración del Agente</div>', unsafe_allow_html=True)
         cfg_mode = st.selectbox(
-            "Modo del Agente",
+            "Rol del Agente",
             options=["Tutor Interactivo (Paso a paso)", "Simulacro Cronometrado"],
             index=0 if st.session_state.exam_agent_mode.startswith("Tutor") else 1,
             key="cfg_mode",
@@ -895,14 +1060,12 @@ with st.sidebar:
         cfg_esp = st.selectbox("Especialidad", ["Todas las áreas"] + specialties_loaded, key="cfg_esp")
         cfg_topic = st.text_input("Tema opcional", placeholder="Ej: preeclampsia, anemia, EKG...", key="cfg_topic")
 
-        st.markdown('<div class="am-side-label">Tipo de Selección</div>', unsafe_allow_html=True)
         tp_c1, tp_c2 = st.columns(2)
         with tp_c1:
             cfg_official = st.checkbox("Claves oficiales", value=False, key="cfg_off")
         with tp_c2:
-            cfg_errors = st.checkbox(f"Mis errores ({len(st.session_state.wrong_ids)})", value=False, key="cfg_err")
+            cfg_errors = st.checkbox(f"Errores ({len(st.session_state.wrong_ids)})", value=False, key="cfg_err")
 
-        st.write("")
         if st.button("✨ Generar Nuevo Examen", type="primary", use_container_width=True, key="btn_gen_exam"):
             pool = list(bank_all)
             if cfg_errors and st.session_state.wrong_ids:
@@ -924,7 +1087,7 @@ with st.sidebar:
                     ]
 
             if not pool:
-                st.warning("No hay preguntas con esa combinación de filtros. Amplía tu selección.")
+                st.warning("No hay preguntas con esos filtros. Amplía tu selección.")
             else:
                 random.shuffle(pool)
                 picked = pool[: int(cfg_n)]
@@ -953,8 +1116,11 @@ with st.sidebar:
                 st.session_state.exam_result = None
                 st.rerun()
 
-    # ----- SIDEBAR MODO CHAT EN VIVO (Igual a la Imagen 2) -----
+        render_mastery_widget()
+
+    # ----- CONTROLES DEL SIDEBAR PARA CHAT PANTALLA COMPLETA -----
     elif st.session_state.view == "chat":
+        st.write("")
         if st.button("+ Nueva Sesión de Estudio", type="primary", use_container_width=True, key="btn_new_chat"):
             new_id = f"ses_{int(time.time() * 1000)}"
             st.session_state.chat_sessions[new_id] = {
@@ -969,24 +1135,29 @@ with st.sidebar:
         st.markdown(
             f"""
             <div class="am-file-chip">
-                <span class="am-file-ico">🏥</span>
-                <div>
-                    <div class="am-file-title">Residentado_CONAREME_2015-25.pdf</div>
-                    <div class="am-file-meta">✓ {res_count:,} preguntas activas</div>
+                <div class="am-file-left">
+                    <span>🏥</span>
+                    <div style="min-width:0;">
+                        <div class="am-file-title">Residentado_2015-25.pdf</div>
+                        <div class="am-file-meta">{res_count:,} preguntas activas</div>
+                    </div>
                 </div>
+                <span class="am-file-ok">✓</span>
             </div>
             <div class="am-file-chip">
-                <span class="am-file-ico">🩺</span>
-                <div>
-                    <div class="am-file-title">ENAM_ASPEFAM_2020-2026.pdf</div>
-                    <div class="am-file-meta">✓ {enam_count:,} preguntas activas</div>
+                <div class="am-file-left">
+                    <span>🩺</span>
+                    <div style="min-width:0;">
+                        <div class="am-file-title">ENAM_2020-2026.pdf</div>
+                        <div class="am-file-meta">{enam_count:,} preguntas activas</div>
+                    </div>
                 </div>
+                <span class="am-file-ok">✓</span>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-        # Filtro compacto de enfoque para RAG en Chat
         st.session_state.chat_filter_esp = st.selectbox(
             "Enfoque del banco",
             ["Todas"] + specialties_loaded,
@@ -1002,7 +1173,7 @@ with st.sidebar:
             is_act = sid == st.session_state.active_session_id
             prefix = "🟢 " if is_act else "💬 "
             if st.button(
-                f"{prefix}{sdata['title'][:32]}",
+                f"{prefix}{sdata['title'][:30]}",
                 key=f"sel_ses_{sid}",
                 use_container_width=True,
                 type="primary" if is_act else "secondary",
@@ -1010,43 +1181,22 @@ with st.sidebar:
                 st.session_state.active_session_id = sid
                 st.rerun()
 
-        # Widget inferior "Dominio del tema" (exactamente como en Imagen 2)
-        tot_a = st.session_state.answered_total
-        cor_a = st.session_state.answered_correct
-        pct_dom = int(round((cor_a / tot_a) * 100)) if tot_a > 0 else 0
-        lvl = "Avanzado" if pct_dom >= 80 and tot_a >= 5 else ("Intermedio" if pct_dom >= 50 and tot_a >= 2 else "En progreso")
-        st.markdown(
-            f"""
-            <div class="am-mastery-box">
-                <div class="am-mastery-top">
-                    <span>Dominio del tema</span>
-                    <span><strong>{pct_dom}%</strong> ({cor_a}/{tot_a})</span>
-                </div>
-                <div class="am-mastery-bar">
-                    <div class="am-mastery-fill" style="width: {pct_dom}%;"></div>
-                </div>
-                <span class="am-level-pill">Nivel: {lvl}</span>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        render_mastery_widget()
 
-    # ----- SIDEBAR MODO ANALÍTICA / BANCO -----
+    # ----- CONTROLES DEL SIDEBAR PARA ANALÍTICA -----
     else:
+        st.write("")
         if st.button("📝 Volver a Vista Examen", type="primary", use_container_width=True):
             st.session_state.view = "exam"
             st.rerun()
-        if st.button("💬 Ir al Chat en Vivo", use_container_width=True):
+        if st.button("💬 Ir al Chat Tutor", use_container_width=True):
             st.session_state.view = "chat"
             st.rerun()
-        st.markdown('<div class="am-side-label">Resumen del Banco</div>', unsafe_allow_html=True)
-        st.metric("Preguntas totales", f"{len(bank_all):,}")
-        st.metric("Exámenes únicos", len(exams_loaded))
-        st.metric("Soluciones en caché IA", len(st.session_state.cache_sol))
+        render_mastery_widget()
 
 
 # ===========================================================================
-# VISTA 1: FORMULARIO DE PREGUNTAS (EXACTA A IMAGEN 1 EN AZUL–VERDE)
+# VISTA 1: EXAMEN + PANEL LATERAL "TUTOR SOCRÁTICO EN VIVO" (SPLIT VIEW)
 # ===========================================================================
 if st.session_state.view == "exam":
     qs = st.session_state.exam_questions
@@ -1054,49 +1204,26 @@ if st.session_state.view == "exam":
     cur_idx = min(st.session_state.exam_idx, max(0, total_q - 1))
     st.session_state.exam_idx = cur_idx
 
-    # Cálculo de barra de progreso y cronómetro
     done_cnt = len(st.session_state.exam_answers)
     pct_prog = int(round((done_cnt / max(1, total_q)) * 100))
     elapsed_sec = int(time.time() - st.session_state.exam_started_at)
     rem_sec = max(0, st.session_state.exam_duration_min * 60 - elapsed_sec)
     mm, ss = divmod(rem_sec, 60)
 
-    # Top bar limpia (Título + Pill Pregunta X de N + Progreso + Timer + Botón Chat + API)
-    tb1, tb2, tb3 = st.columns([5.3, 1.45, 1.25])
-    with tb1:
-        st.markdown(
-            f"""
-            <div class="am-topbar" style="margin-bottom:0.4rem;">
-                <div class="am-topbar-title">
-                    <span>Evaluación: {html.escape(st.session_state.exam_title)}</span>
-                    <span class="am-green-pill">Pregunta {cur_idx + 1 if total_q else 0} de {total_q}</span>
-                </div>
-                <div class="am-prog-wrap">
-                    <div class="am-prog-track"><div class="am-prog-inner" style="width:{pct_prog}%;"></div></div>
-                    <span>{pct_prog}%</span>
-                    <span>⏱ {mm:02d}:{ss:02d}</span>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    with tb2:
-        st.write("")
-        if st.button("💬 Chat en Vivo", use_container_width=True, key="top_go_chat"):
-            st.session_state.view = "chat"
-            st.rerun()
-    with tb3:
-        st.write("")
-        render_settings_popover()
-
-    if not qs:
-        st.info("Usa el panel izquierdo para configurar y generar un examen desde tus 4,420 preguntas.")
-
-    # ----- PANTALLA DE RESULTADOS AL FINALIZAR -----
-    elif st.session_state.exam_finished and st.session_state.exam_result:
+    # Si ya terminó el examen -> Pantalla de resultados a ancho completo
+    if st.session_state.exam_finished and st.session_state.exam_result:
         res = st.session_state.exam_result
-        with st.container(border=True):
+        top_r1, top_r2, top_r3 = st.columns([6.0, 1.5, 1.5])
+        with top_r1:
             st.markdown(f"### 🏆 Resultados — {st.session_state.exam_title}")
+        with top_r2:
+            if st.button("🔁 Volver al examen", use_container_width=True):
+                st.session_state.exam_finished = False
+                st.rerun()
+        with top_r3:
+            render_settings_popover("res")
+
+        with st.container(border=True):
             r1, r2, r3, r4 = st.columns(4)
             r1.metric("Puntaje", f"{res['correct']} / {res['total']}")
             r2.metric("Porcentaje", f"{res['pct']:.1f}%")
@@ -1120,7 +1247,7 @@ if st.session_state.view == "exam":
             fig_r.update_layout(plot_bgcolor="#FFFFFF", paper_bgcolor="#FFFFFF", height=300)
             st.plotly_chart(fig_r, use_container_width=True)
 
-            d1, d2, d3 = st.columns(3)
+            d1, d2 = st.columns(2)
             with d1:
                 md_rep = export_simulacro_markdown(
                     st.session_state.exam_title, res["items"], res["pct"], res["correct"], res["total"]
@@ -1146,10 +1273,6 @@ if st.session_state.view == "exam":
                     mime="text/html",
                     use_container_width=True,
                 )
-            with d3:
-                if st.button("🔁 Volver a las preguntas", type="primary", use_container_width=True):
-                    st.session_state.exam_finished = False
-                    st.rerun()
 
         only_err = st.checkbox("Mostrar solo preguntas incorrectas", value=False)
         for i_r, it in enumerate(res["items"], 1):
@@ -1173,22 +1296,59 @@ if st.session_state.view == "exam":
                 if perla:
                     st.success(f"**Perla clave:** {perla}")
 
-    # ----- TARJETA INTERACTIVA DE PREGUNTA (EXACTA A IMAGEN 1) -----
+    elif not qs:
+        st.info("Usa el panel izquierdo para configurar y generar un examen desde tus 4,420 preguntas.")
+
     else:
         q = qs[cur_idx]
         qid = q["id"]
         is_tutor_mode = st.session_state.exam_agent_mode.startswith("Tutor")
         selected_opt = st.session_state.exam_answers.get(qid)
-        checked_state = st.session_state.exam_checked.get(qid)  # True | False | None
+        checked_state = st.session_state.exam_checked.get(qid)
         sol_cached = st.session_state.cache_sol.get(qid)
         correct_key = q.get("clave_oficial") or (sol_cached.get("clave_correcta") if sol_cached else None)
 
-        # Centrado elegante
-        _, mid_col, _ = st.columns([0.4, 9.2, 0.4])
-        with mid_col:
-            # --- 1. TARJETA PRINCIPAL DE LA PREGUNTA ---
+        # Layout dinámico: Split View (Centro 6.3 + Tutor Lateral 3.7) o Enfocada (Centro 9.2)
+        if st.session_state.show_side_tutor:
+            col_exam, col_tutor = st.columns([6.3, 3.7], gap="medium")
+        else:
+            _, col_exam, _ = st.columns([0.4, 9.2, 0.4])
+            col_tutor = None
+
+        # ---------------- COLUMNA CENTRAL: FORMULARIO DE PREGUNTA ----------------
+        with col_exam:
+            # Barra superior de evaluación + acciones rápidas
+            ex_hdr_l, ex_hdr_r1, ex_hdr_r2 = st.columns([5.2, 1.45, 1.35])
+            with ex_hdr_l:
+                st.markdown(
+                    f"""
+                    <div class="am-topbar" style="margin-bottom:0.55rem;">
+                        <div class="am-topbar-row1">
+                            <span class="am-topbar-title">Evaluación: {html.escape(st.session_state.exam_title)}</span>
+                            <span class="am-timer-txt">⏱ {mm:02d}:{ss:02d}</span>
+                        </div>
+                        <div class="am-topbar-row2">
+                            <span class="am-green-pill">Pregunta {cur_idx + 1} de {total_q}</span>
+                            <div class="am-prog-track"><div class="am-prog-inner" style="width:{pct_prog}%;"></div></div>
+                            <span class="am-timer-txt">{pct_prog}%</span>
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+            with ex_hdr_r1:
+                st.write("")
+                tog_lbl = "◫ Ocultar Tutor" if st.session_state.show_side_tutor else "💬 Tutor en Vivo"
+                if st.button(tog_lbl, use_container_width=True, key="toggle_side_tutor"):
+                    st.session_state.show_side_tutor = not st.session_state.show_side_tutor
+                    st.rerun()
+            with ex_hdr_r2:
+                st.write("")
+                render_settings_popover("exam")
+
+            # Tarjeta principal de la pregunta
             with st.container(border=True):
-                h_l, h_r = st.columns([3.8, 1.4])
+                h_l, h_r = st.columns([3.8, 1.35])
                 with h_l:
                     flag_txt = " · ★ MARCADA" if qid in st.session_state.flagged_ids else ""
                     st.markdown(
@@ -1196,11 +1356,10 @@ if st.session_state.view == "exam":
                         unsafe_allow_html=True,
                     )
                 with h_r:
-                    ask_hint = st.button("💡 Pedir pista al agente", key=f"hint_btn_{qid}_{cur_idx}", use_container_width=True)
+                    ask_hint = st.button("💡 Pedir pista", key=f"hint_btn_{qid}_{cur_idx}", use_container_width=True)
 
                 st.markdown(f'<div class="am-q-stem">{html.escape(q["enunciado"])}</div>', unsafe_allow_html=True)
 
-                # Mostrar pista si se pidió
                 if ask_hint:
                     if qid not in st.session_state.hints_cache:
                         ag = get_agent("deepseek-chat")
@@ -1212,11 +1371,11 @@ if st.session_state.view == "exam":
                                     st.error(str(exc))
                 if qid in st.session_state.hints_cache:
                     st.markdown(
-                        f'<div class="am-fb-hint"><strong>💡 Pista del agente:</strong> {html.escape(st.session_state.hints_cache[qid])}</div>',
+                        f'<div class="am-fb-hint"><strong>💡 Pista:</strong> {html.escape(st.session_state.hints_cache[qid])}</div>',
                         unsafe_allow_html=True,
                     )
 
-                # --- OPCIONES CLICKEABLES EN TARJETAS ---
+                # Opciones clickeables
                 st.markdown('<div class="am-opt-zone">', unsafe_allow_html=True)
                 clicked_opt = None
                 for ltr, txt in sorted(q["opciones"].items()):
@@ -1246,15 +1405,13 @@ if st.session_state.view == "exam":
                         clicked_opt = ltr
                 st.markdown("</div>", unsafe_allow_html=True)
 
-                # Al hacer clic en una opción
                 if clicked_opt is not None:
                     st.session_state.exam_answers[qid] = clicked_opt
                     if is_tutor_mode:
-                        # En Tutor Paso a paso: obtener contexto con IA si falta y evaluar al instante
                         if qid not in st.session_state.cache_sol and st.session_state.api_key.strip():
                             ag = get_agent()
                             if ag:
-                                with st.spinner("agentemed está analizando tu respuesta y el contexto clínico..."):
+                                with st.spinner("Analizando respuesta y contexto clínico..."):
                                     try:
                                         st.session_state.cache_sol[qid] = ag.solve_question(q)
                                         save_cache(CACHE_PATH, st.session_state.cache_sol)
@@ -1270,11 +1427,10 @@ if st.session_state.view == "exam":
                                 record_mastery(qid, is_ok)
                     st.rerun()
 
-                # Si está en Tutor Interactivo y ya seleccionó pero faltaba API key (sin clave oficial)
                 if is_tutor_mode and selected_opt and checked_state is None and not correct_key:
-                    st.info("Ingresa tu **DeepSeek API Key** en **⚙️ DeepSeek** (arriba a la derecha) para ver al instante si es correcta y su contexto clínico.")
+                    st.info("Configura tu **DeepSeek API Key** en **⚙️ DeepSeek** para ver si es correcta y su contexto clínico.")
 
-                # --- CAJA DE FEEDBACK INLINE AI (VERDE / ROJA) COMO EN IMAGEN 1 ---
+                # Feedback inline AI (verde / rojo)
                 if is_tutor_mode and checked_state is not None:
                     sol_show = st.session_state.cache_sol.get(qid)
                     ck_show = q.get("clave_oficial") or (sol_show.get("clave_correcta") if sol_show else "?")
@@ -1291,7 +1447,7 @@ if st.session_state.view == "exam":
                             <div class="am-fb-ok">
                                 <div class="am-ai-circle am-ai-circle-ok">AI</div>
                                 <div>
-                                    <div class="am-fb-title-ok">¡Correcto!</div>
+                                    <div class="am-fb-title-ok">✅ ¡Correcto!</div>
                                     <div class="am-fb-body">{html.escape(ctx_txt)}</div>
                                     <div class="am-fb-ref">{html.escape(ref_str)}</div>
                                 </div>
@@ -1305,7 +1461,7 @@ if st.session_state.view == "exam":
                             <div class="am-fb-err">
                                 <div class="am-ai-circle am-ai-circle-err">AI</div>
                                 <div>
-                                    <div class="am-fb-title-err">Respuesta correcta: {ck_show}) {html.escape(q['opciones'].get(ck_show, ''))}</div>
+                                    <div class="am-fb-title-err">❌ Respuesta correcta: {ck_show}) {html.escape(q['opciones'].get(ck_show, ''))}</div>
                                     <div class="am-fb-body">{html.escape(ctx_txt)}</div>
                                     <div class="am-fb-ref">{html.escape(ref_str)}</div>
                                 </div>
@@ -1314,9 +1470,8 @@ if st.session_state.view == "exam":
                             unsafe_allow_html=True,
                         )
 
-                    # Detalles adicionales desplegables (Descarte, Perla, Caso Gemelo)
                     if sol_show:
-                        with st.expander("🔎 Ver descarte de todas las opciones y perla clave", expanded=False):
+                        with st.expander("🔎 Ver descarte completo y perla clave", expanded=False):
                             descarte = sol_show.get("descarte_opciones") or {}
                             for k_d in sorted(descarte.keys()):
                                 icon = "🟢" if k_d == ck_show else "⚪"
@@ -1339,146 +1494,264 @@ if st.session_state.view == "exam":
                                     except Exception as exc:
                                         st.error(str(exc))
 
-                    # Botón discreto de caso clínico gemelo
-                    tw_c1, tw_c2 = st.columns([1.8, 3.2])
-                    with tw_c1:
-                        if st.button("🧬 Practicar caso gemelo", key=f"tw_btn_{qid}"):
-                            ag = get_agent("deepseek-chat")
-                            if ag:
-                                with st.spinner("Creando caso gemelo inédito..."):
-                                    try:
-                                        st.session_state.twin_cache[qid] = ag.generate_twin_question(q)
-                                    except Exception as exc:
-                                        st.error(str(exc))
+                    # Caso clínico gemelo
+                    if st.button("🧬 Practicar caso gemelo", key=f"tw_btn_{qid}"):
+                        ag = get_agent("deepseek-chat")
+                        if ag:
+                            with st.spinner("Creando caso gemelo inédito..."):
+                                try:
+                                    st.session_state.twin_cache[qid] = ag.generate_twin_question(q)
+                                except Exception as exc:
+                                    st.error(str(exc))
                     if qid in st.session_state.twin_cache:
                         tw = st.session_state.twin_cache[qid]
-                        with st.expander("🧬 Caso Clínico Gemelo (Refuerzo Activo)", expanded=True):
+                        with st.expander("🧬 Caso Clínico Gemelo", expanded=True):
                             st.write(tw.get("enunciado", ""))
                             t_opts = tw.get("opciones", {})
                             t_pick = st.radio(
-                                "Elige tu respuesta:",
+                                "Tu respuesta:",
                                 options=sorted(t_opts.keys()),
                                 format_func=lambda k: f"{k}) {t_opts[k]}",
                                 key=f"tw_rad_{qid}",
                             )
-                            if st.button("Verificar caso gemelo", key=f"tw_chk_{qid}"):
+                            if st.button("Verificar gemelo", key=f"tw_chk_{qid}"):
                                 tk = str(tw.get("clave_correcta", "")).strip().upper()[:1]
                                 (st.success if t_pick == tk else st.error)(
                                     f"Clave: **{tk}** — {tw.get('contexto') or tw.get('explicacion', '')}"
                                 )
 
-            # --- 2. BARRA DE CONSULTA EN LÍNEA AL AGENTE (EXACTA A IMAGEN 1) ---
-            st.write("")
-            with st.container(border=True):
-                with st.form(key=f"inline_ask_form_{qid}_{cur_idx}", clear_on_submit=True, border=False):
-                    fc1, fc2 = st.columns([5.2, 1.1])
-                    with fc1:
-                        q_follow = st.text_input(
-                            "Consulta al agente",
-                            placeholder="Pregúntale al agente por qué la opción A no aplica aquí o pide más contexto...",
-                            label_visibility="collapsed",
-                        )
-                    with fc2:
-                        ask_sub = st.form_submit_button("Consultar", use_container_width=True)
+                # Barra inferior de navegación dentro de la columna central
+                st.write("")
+                nav1, nav_sp, nav2, nav3 = st.columns([1.35, 1.3, 1.75, 1.65])
+                with nav1:
+                    if st.button("← Anterior", disabled=(cur_idx == 0), use_container_width=True, key="nav_prev"):
+                        st.session_state.exam_idx = max(0, cur_idx - 1)
+                        st.rerun()
+                with nav2:
+                    is_flagged = qid in st.session_state.flagged_ids
+                    flag_lbl = "★ Marcada" if is_flagged else "🔖 Marcar revisión"
+                    if st.button(flag_lbl, use_container_width=True, key="nav_flag"):
+                        if is_flagged:
+                            st.session_state.flagged_ids.discard(qid)
+                        else:
+                            st.session_state.flagged_ids.add(qid)
+                        st.rerun()
+                with nav3:
+                    if cur_idx + 1 < total_q:
+                        if st.button("Siguiente →", type="primary", use_container_width=True, key="nav_next"):
+                            st.session_state.exam_idx += 1
+                            st.rerun()
+                    else:
+                        if st.button("Finalizar →", type="primary", use_container_width=True, key="nav_finish"):
+                            need_ai = [
+                                item for item in qs
+                                if not item.get("clave_oficial") and item["id"] not in st.session_state.cache_sol
+                            ]
+                            can_grade = True
+                            if need_ai:
+                                ag = get_agent("deepseek-chat")
+                                if not ag:
+                                    can_grade = False
+                                else:
+                                    with st.spinner(f"Calificando {len(need_ai)} preguntas con DeepSeek..."):
+                                        try:
+                                            st.session_state.cache_sol = ag.solve_batch_keys(need_ai, st.session_state.cache_sol, max_workers=5)
+                                            save_cache(CACHE_PATH, st.session_state.cache_sol)
+                                        except Exception as exc:
+                                            st.error(str(exc))
+                                            can_grade = False
+                            if can_grade:
+                                items_res = []
+                                c_cnt = 0
+                                for item in qs:
+                                    s_i = st.session_state.cache_sol.get(item["id"])
+                                    ck = item.get("clave_oficial") or (s_i.get("clave_correcta") if s_i else "?")
+                                    ua = st.session_state.exam_answers.get(item["id"], "—")
+                                    is_ok = ua == ck
+                                    if is_ok:
+                                        c_cnt += 1
+                                    elif item["id"] not in st.session_state.wrong_ids:
+                                        st.session_state.wrong_ids.append(item["id"])
+                                    if item["id"] not in st.session_state.exam_checked and ua != "—":
+                                        record_mastery(item["id"], is_ok)
+                                    items_res.append(
+                                        {
+                                            "question": item,
+                                            "solution": s_i,
+                                            "user_answer": ua,
+                                            "correct_key": ck,
+                                            "is_correct": is_ok,
+                                            "especialidad": (s_i.get("especialidad") if s_i else None) or item.get("especialidad", "Medicina"),
+                                        }
+                                    )
+                                pct = (c_cnt / max(1, total_q)) * 100.0
+                                st.session_state.exam_result = {
+                                    "items": items_res,
+                                    "correct": c_cnt,
+                                    "total": total_q,
+                                    "pct": pct,
+                                    "elapsed_min": round((time.time() - st.session_state.exam_started_at) / 60.0, 1),
+                                }
+                                st.session_state.history_scores.append(
+                                    {"simulacro": len(st.session_state.history_scores) + 1, "puntaje_pct": round(pct, 1), "preguntas": total_q}
+                                )
+                                st.session_state.exam_finished = True
+                                st.rerun()
 
-                if ask_sub and q_follow.strip():
-                    ag = get_agent()
-                    if ag:
-                        with st.spinner("Consultando a agentemed..."):
+            # Si el panel lateral está oculto -> mostrar barra inferior de consulta (Referencia 1)
+            if not st.session_state.show_side_tutor:
+                st.write("")
+                with st.container(border=True):
+                    with st.form(key=f"inline_ask_form_{qid}_{cur_idx}", clear_on_submit=True, border=False):
+                        fc1, fc2 = st.columns([5.0, 1.2])
+                        with fc1:
+                            q_follow = st.text_input(
+                                "Consulta al agente",
+                                placeholder="Pregúntale al agente por qué la opción A no aplica aquí...",
+                                label_visibility="collapsed",
+                            )
+                        with fc2:
+                            ask_sub = st.form_submit_button("Consultar", use_container_width=True)
+                    if ask_sub and q_follow.strip():
+                        st.session_state.show_side_tutor = True
+                        st.session_state.pending_side_prompt = q_follow.strip()
+                        st.rerun()
+
+        # ---------------- COLUMNA DERECHA: TUTOR SOCRÁTICO EN VIVO (REFERENCIA 3) ----------------
+        if col_tutor is not None:
+            with col_tutor:
+                with st.container(border=True):
+                    th_l, th_r = st.columns([3.5, 1.5])
+                    with th_l:
+                        st.markdown(
+                            """
+                            <div class="am-tutor-hdr">
+                                <div class="am-tutor-title">💬 Tutor Socrático en Vivo <span class="am-live-dot"></span></div>
+                                <div class="am-tutor-sub">Asistente contextual de la pregunta</div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                    with th_r:
+                        render_export_popover(qs, st.session_state.side_tutor_chats.get(qid, []))
+
+                    side_msgs = st.session_state.side_tutor_chats.setdefault(qid, [])
+
+                    # Área scrolleable de conversación contextual
+                    chat_scroll = st.container(height=410, border=False)
+                    with chat_scroll:
+                        if not side_msgs:
+                            st.markdown(
+                                f"""
+                                <div class="am-tutor-empty">
+                                    <strong>Contexto cargado: Pregunta {cur_idx + 1:02d}</strong><br>
+                                    Pregúntame por qué se descarta cualquier alternativa, criterios diagnósticos,
+                                    fisiopatología o norma MINSA sobre este caso.
+                                </div>
+                                """,
+                                unsafe_allow_html=True,
+                            )
+                        for sm in side_msgs:
+                            if sm["role"] == "user":
+                                st.markdown(
+                                    f"""
+                                    <div class="am-side-msg-user">
+                                        <div class="am-side-av-u">👤</div>
+                                        <div class="am-side-bubble-u">
+                                            {_format_inline_md(sm['content'])}
+                                            <div class="am-side-time">{sm.get('time', '')}</div>
+                                        </div>
+                                    </div>
+                                    """,
+                                    unsafe_allow_html=True,
+                                )
+                            else:
+                                st.markdown(
+                                    f"""
+                                    <div class="am-side-msg-ai">
+                                        <div class="am-side-av-ai">🎓</div>
+                                        <div class="am-side-bubble-ai">
+                                            {_format_inline_md(sm['content'])}
+                                        </div>
+                                    </div>
+                                    """,
+                                    unsafe_allow_html=True,
+                                )
+                        stream_slot = st.empty()
+
+                    # Chips de acción rápida sobre el input (exactos a Referencia 3)
+                    sc_1, sc_2 = st.columns(2)
+                    with sc_1:
+                        if st.button("💡 Dame una pista", key=f"side_chip_hint_{qid}_{cur_idx}", use_container_width=True):
+                            st.session_state.pending_side_prompt = "Dame una pista clínica breve para razonar esta pregunta."
+                            st.rerun()
+                    with sc_2:
+                        if st.button("🩺 Ejemplo real", key=f"side_chip_ex_{qid}_{cur_idx}", use_container_width=True):
+                            st.session_state.pending_side_prompt = "Explícame el concepto de esta pregunta con un ejemplo clínico real y cómo se maneja en la práctica."
+                            st.rerun()
+
+                    # Input del Tutor Socrático en Vivo
+                    with st.form(key=f"side_tutor_form_{qid}_{cur_idx}", clear_on_submit=True, border=False):
+                        si1, si2 = st.columns([3.7, 1.3])
+                        with si1:
+                            side_in = st.text_input(
+                                "Pregúntale al tutor",
+                                placeholder="Pregúntale al tutor...",
+                                label_visibility="collapsed",
+                            )
+                        with si2:
+                            side_send = st.form_submit_button("➤ Enviar", use_container_width=True)
+
+                    prompt_side = st.session_state.pending_side_prompt or (side_in.strip() if side_send else "")
+                    st.session_state.pending_side_prompt = None
+
+                    if prompt_side:
+                        ag = get_agent()
+                        if ag:
+                            now_t = datetime.now().strftime("%H:%M")
+                            side_msgs.append({"role": "user", "content": prompt_side, "time": now_t})
+                            acc_reply = ""
                             try:
-                                ans_inline = ag.ask_about_question(q, st.session_state.cache_sol.get(qid), q_follow.strip())
-                                st.session_state.inline_qa.setdefault(qid, []).append((q_follow.strip(), ans_inline))
+                                with chat_scroll:
+                                    st.markdown(
+                                        f"""
+                                        <div class="am-side-msg-user">
+                                            <div class="am-side-av-u">👤</div>
+                                            <div class="am-side-bubble-u">
+                                                {_format_inline_md(prompt_side)}
+                                                <div class="am-side-time">{now_t}</div>
+                                            </div>
+                                        </div>
+                                        """,
+                                        unsafe_allow_html=True,
+                                    )
+                                    live_box = st.empty()
+                                    for kind, piece in ag.stream_question_tutor(
+                                        q=q,
+                                        solution=st.session_state.cache_sol.get(qid),
+                                        history=side_msgs[:-1],
+                                        user_question=prompt_side,
+                                        already_answered=(checked_state is not None),
+                                    ):
+                                        if kind == "content":
+                                            acc_reply += piece
+                                            live_box.markdown(
+                                                f"""
+                                                <div class="am-side-msg-ai">
+                                                    <div class="am-side-av-ai">🎓</div>
+                                                    <div class="am-side-bubble-ai">{_format_inline_md(acc_reply)} ▌</div>
+                                                </div>
+                                                """,
+                                                unsafe_allow_html=True,
+                                            )
+                                side_msgs.append({"role": "assistant", "content": acc_reply, "time": datetime.now().strftime("%H:%M")})
+                                st.rerun()
                             except Exception as exc:
                                 st.error(str(exc))
 
-                for uq_i, ai_i in st.session_state.inline_qa.get(qid, [])[-3:]:
-                    st.markdown(f"**Tú:** {uq_i}")
-                    st.markdown(
-                        f'<div class="am-fb-hint" style="border-style:solid;"><strong>🩺 agentemed:</strong><br>{ai_i}</div>',
-                        unsafe_allow_html=True,
-                    )
-
-            # --- 3. BARRA INFERIOR DE NAVEGACIÓN (← Anterior | Marcar para revisar | Siguiente pregunta →) ---
-            st.write("")
-            nav1, nav_sp, nav2, nav3 = st.columns([1.3, 2.5, 1.7, 1.8])
-            with nav1:
-                if st.button("← Anterior", disabled=(cur_idx == 0), use_container_width=True, key="nav_prev"):
-                    st.session_state.exam_idx = max(0, cur_idx - 1)
-                    st.rerun()
-            with nav2:
-                is_flagged = qid in st.session_state.flagged_ids
-                flag_lbl = "★ Marcada" if is_flagged else "Marcar para revisar"
-                if st.button(flag_lbl, use_container_width=True, key="nav_flag"):
-                    if is_flagged:
-                        st.session_state.flagged_ids.discard(qid)
-                    else:
-                        st.session_state.flagged_ids.add(qid)
-                    st.rerun()
-            with nav3:
-                if cur_idx + 1 < total_q:
-                    if st.button("Siguiente pregunta →", type="primary", use_container_width=True, key="nav_next"):
-                        st.session_state.exam_idx += 1
-                        st.rerun()
-                else:
-                    if st.button("Finalizar y calificar →", type="primary", use_container_width=True, key="nav_finish"):
-                        need_ai = [
-                            item for item in qs
-                            if not item.get("clave_oficial") and item["id"] not in st.session_state.cache_sol
-                        ]
-                        can_grade = True
-                        if need_ai:
-                            ag = get_agent("deepseek-chat")
-                            if not ag:
-                                can_grade = False
-                            else:
-                                with st.spinner(f"Calificando {len(need_ai)} preguntas con DeepSeek..."):
-                                    try:
-                                        st.session_state.cache_sol = ag.solve_batch_keys(need_ai, st.session_state.cache_sol, max_workers=5)
-                                        save_cache(CACHE_PATH, st.session_state.cache_sol)
-                                    except Exception as exc:
-                                        st.error(str(exc))
-                                        can_grade = False
-                        if can_grade:
-                            items_res = []
-                            c_cnt = 0
-                            for item in qs:
-                                s_i = st.session_state.cache_sol.get(item["id"])
-                                ck = item.get("clave_oficial") or (s_i.get("clave_correcta") if s_i else "?")
-                                ua = st.session_state.exam_answers.get(item["id"], "—")
-                                is_ok = ua == ck
-                                if is_ok:
-                                    c_cnt += 1
-                                elif item["id"] not in st.session_state.wrong_ids:
-                                    st.session_state.wrong_ids.append(item["id"])
-                                if item["id"] not in st.session_state.exam_checked and ua != "—":
-                                    record_mastery(item["id"], is_ok)
-                                items_res.append(
-                                    {
-                                        "question": item,
-                                        "solution": s_i,
-                                        "user_answer": ua,
-                                        "correct_key": ck,
-                                        "is_correct": is_ok,
-                                        "especialidad": (s_i.get("especialidad") if s_i else None) or item.get("especialidad", "Medicina"),
-                                    }
-                                )
-                            pct = (c_cnt / max(1, total_q)) * 100.0
-                            st.session_state.exam_result = {
-                                "items": items_res,
-                                "correct": c_cnt,
-                                "total": total_q,
-                                "pct": pct,
-                                "elapsed_min": round((time.time() - st.session_state.exam_started_at) / 60.0, 1),
-                            }
-                            st.session_state.history_scores.append(
-                                {"simulacro": len(st.session_state.history_scores) + 1, "puntaje_pct": round(pct, 1), "preguntas": total_q}
-                            )
-                            st.session_state.exam_finished = True
-                            st.rerun()
-
 
 # ===========================================================================
-# VISTA 2: CHAT EN VIVO (EXACTA A IMAGEN 2 · ESTILO GEMINI/CHATGPT AZUL–VERDE)
+# VISTA 2: CHAT TUTOR SOCRÁTICO EN PANTALLA COMPLETA (REFERENCIA 2)
 # ===========================================================================
 elif st.session_state.view == "chat":
     active_sid = st.session_state.active_session_id
@@ -1488,20 +1761,17 @@ elif st.session_state.view == "chat":
     session_obj = st.session_state.chat_sessions[active_sid]
     msgs: list[dict[str, Any]] = session_obj["messages"]
 
-    # Top bar limpia igual a Imagen 2
-    ct1, ct2, ct3, ct4 = st.columns([4.4, 1.45, 1.5, 1.15])
+    ct1, ct2, ct3, ct4 = st.columns([4.6, 1.4, 1.35, 1.15])
     with ct1:
         esp_sub = f" · {st.session_state.chat_filter_esp}" if st.session_state.chat_filter_esp != "Todas" else ""
         st.markdown(
             f"""
-            <div class="am-topbar" style="margin-bottom:0.4rem;">
-                <div>
-                    <div class="am-topbar-title">
-                        <span class="am-live-dot"></span>
-                        <span>Tutor de Evaluación · Chat en Vivo</span>
-                    </div>
-                    <div class="am-topbar-sub">Basado en {len(exams_loaded)} exámenes ({len(bank_all):,} preguntas){html.escape(esp_sub)} · DeepSeek</div>
+            <div class="am-topbar" style="margin-bottom:0.45rem;">
+                <div class="am-topbar-title">
+                    <span class="am-live-dot"></span>
+                    <span>Tutor de Evaluación · Modo Socrático</span>
                 </div>
+                <div class="am-topbar-sub">Basado en {len(exams_loaded)} exámenes ({len(bank_all):,} preguntas){html.escape(esp_sub)} · DeepSeek</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1516,20 +1786,18 @@ elif st.session_state.view == "chat":
         render_export_popover(st.session_state.exam_questions, msgs)
     with ct4:
         st.write("")
-        render_settings_popover()
+        render_settings_popover("chat")
 
-    # Columna centrada profesional para la conversación (como ChatGPT / Gemini / Imagen 2)
     _, chat_col, _ = st.columns([0.5, 9.0, 0.5])
     with chat_col:
-        # Estado vacío: bienvenida elegante + tarjetas de inicio rápido
         if not msgs:
             st.markdown(
                 """
                 <div class="am-welcome">
                     <div class="am-welcome-icon">🩺</div>
                     <h2>¿Qué tema médico estudiamos hoy?</h2>
-                    <p>Haz preguntas libres, pega casos clínicos o pide preguntas de ENAM / Residentado.
-                    Te daré siempre la <strong>respuesta correcta</strong>, el <strong>contexto clínico</strong> y sus referencias del banco oficial.</p>
+                    <p>Haz preguntas libres, pega casos clínicos o pide preguntas oficiales de ENAM / Residentado.
+                    Te daré siempre la <strong>respuesta correcta</strong>, el <strong>contexto clínico</strong> y su referencia exacta del banco.</p>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -1551,7 +1819,6 @@ elif st.session_state.view == "chat":
                     st.session_state.pending_chat_prompt = "Hazme una pregunta clínica retadora basada en el banco oficial (sin darme todavía la respuesta) y evalúa mi razonamiento paso a paso."
                     st.rerun()
 
-        # Renderizado de mensajes (Usuario: burbuja derecha azul-verde | IA: avatar circular AI + tarjeta blanca con header)
         for m_idx, m in enumerate(msgs):
             if m["role"] == "user":
                 safe_u = html.escape(m["content"]).replace("\n", "<br>")
@@ -1560,7 +1827,7 @@ elif st.session_state.view == "chat":
                     unsafe_allow_html=True,
                 )
             else:
-                av_col, card_col = st.columns([0.55, 9.45])
+                av_col, card_col = st.columns([0.52, 9.48])
                 with av_col:
                     st.markdown('<div class="am-ai-circle" style="margin-top:8px;">AI</div>', unsafe_allow_html=True)
                 with card_col:
@@ -1589,9 +1856,7 @@ elif st.session_state.view == "chat":
                         if sources:
                             with st.expander(f"📚 Fuentes oficiales del banco ({len(sources)} preguntas)"):
                                 for s_i, s in enumerate(sources):
-                                    st.markdown(
-                                        f"**{s['examen']} · Pregunta #{s['numero']}** `{s['especialidad']}`"
-                                    )
+                                    st.markdown(f"**{s['examen']} · Pregunta #{s['numero']}** `{s['especialidad']}`")
                                     st.write(s["enunciado"])
                                     st.markdown(
                                         "  \n".join(f"**{k})** {v}" for k, v in sorted(s.get("opciones", {}).items()))
@@ -1609,7 +1874,6 @@ elif st.session_state.view == "chat":
                                         st.rerun()
                                     st.divider()
 
-        # Chips de acción rápida sobre el input (exactos a Imagen 2)
         st.write("")
         qp1, qp2, qp3 = st.columns(3)
         with qp1:
@@ -1625,18 +1889,16 @@ elif st.session_state.view == "chat":
                 st.session_state.pending_chat_prompt = "Ahora formúlame una pregunta más difícil del banco oficial sobre este tema y luego dame su respuesta y contexto cuando te conteste."
                 st.rerun()
 
-    # Input inferior acoplado (estilo Gemini / ChatGPT)
-    typed_prompt = st.chat_input("Escribe tu respuesta o haz una consulta sobre cualquier pregunta médica...")
+    typed_prompt = st.chat_input("Escribe tu respuesta o haz una consulta sobre cualquier tema médico...")
     prompt_to_send = st.session_state.pending_chat_prompt or typed_prompt
     st.session_state.pending_chat_prompt = None
 
     if prompt_to_send:
         ag = get_agent()
         if ag:
-            # Actualizar título de sesión automáticamente con el primer mensaje
             if not msgs:
                 clean_title = re.sub(r"\s+", " ", prompt_to_send).strip()
-                session_obj["title"] = (clean_title[:34] + "…") if len(clean_title) > 35 else clean_title
+                session_obj["title"] = (clean_title[:32] + "…") if len(clean_title) > 33 else clean_title
 
             rag = get_cached_rag(bank_all)
             retrieved = rag.search(
@@ -1648,7 +1910,6 @@ elif st.session_state.view == "chat":
             now_hhmm = datetime.now().strftime("%I:%M %p")
             msgs.append({"role": "user", "content": prompt_to_send, "time": now_hhmm})
 
-            # Mostrar inmediatamente el mensaje del usuario y hacer streaming en vivo
             with chat_col:
                 safe_u = html.escape(prompt_to_send).replace("\n", "<br>")
                 st.markdown(
@@ -1656,7 +1917,7 @@ elif st.session_state.view == "chat":
                     unsafe_allow_html=True,
                 )
 
-                av_col, card_col = st.columns([0.55, 9.45])
+                av_col, card_col = st.columns([0.52, 9.48])
                 with av_col:
                     st.markdown('<div class="am-ai-circle" style="margin-top:8px;">AI</div>', unsafe_allow_html=True)
                 with card_col:
@@ -1708,16 +1969,14 @@ elif st.session_state.view == "chat":
 
 
 # ===========================================================================
-# VISTA 3: BANCO, ANALÍTICA, CARGA MASIVA Y CLAVES OFICIALES
+# VISTA 3: BANCO MAESTRO, ANALÍTICA E IMPORTACIÓN DE CLAVES
 # ===========================================================================
 else:
     st.markdown(
         """
         <div class="am-topbar">
-            <div>
-                <div class="am-topbar-title">📊 Banco Maestro, Analítica e Importación</div>
-                <div class="am-topbar-sub">Gestiona tus 4,420 preguntas, agrega nuevos PDFs/ZIP o importa claves oficiales</div>
-            </div>
+            <div class="am-topbar-title">📊 Banco Maestro, Analítica e Importación</div>
+            <div class="am-topbar-sub">Gestiona tus 4,420 preguntas, agrega nuevos PDFs/ZIP o importa claves oficiales</div>
         </div>
         """,
         unsafe_allow_html=True,
