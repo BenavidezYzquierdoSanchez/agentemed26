@@ -76,11 +76,11 @@ AGENTEMED_CSS = """
     }
 
     header[data-testid="stHeader"] {
-        background: rgba(244, 247, 250, 0.0);
-        height: 2.0rem;
+        background: rgba(244, 247, 250, 0.85);
+        backdrop-filter: blur(6px);
     }
     .block-container {
-        padding-top: 1.0rem !important;
+        padding-top: 3.1rem !important;
         padding-bottom: 2.0rem !important;
         max-width: 1380px;
     }
@@ -577,6 +577,12 @@ AGENTEMED_CSS = """
         height: auto !important;
         min-height: 46px !important;
     }
+    .am-opt-zone div.stButton > button > div,
+    .am-opt-zone div.stButton > button [data-testid="stMarkdownContainer"],
+    .am-opt-zone div.stButton > button p {
+        width: 100% !important;
+        text-align: left !important;
+    }
     .am-opt-zone div.stButton > button[kind="primary"] {
         background: #F0FDFA !important;
         color: #0B3D60 !important;
@@ -829,7 +835,7 @@ def _format_inline_md(text: str) -> str:
 
 def render_settings_popover(key_prefix: str = "top") -> None:
     has_key = bool(st.session_state.api_key.strip())
-    label = "⚙️ DeepSeek" if has_key else "🔑 API Key"
+    label = "⚙️ API" if has_key else "🔑 API Key"
     with st.popover(label, use_container_width=True):
         st.markdown("##### Conexión DeepSeek IA")
         api_in = st.text_input(
@@ -1370,8 +1376,9 @@ if st.session_state.view == "exam":
                                 except Exception as exc:
                                     st.error(str(exc))
                 if qid in st.session_state.hints_cache:
+                    clean_hint = re.sub(r"^pista\s*:\s*", "", st.session_state.hints_cache[qid], flags=re.IGNORECASE).strip()
                     st.markdown(
-                        f'<div class="am-fb-hint"><strong>💡 Pista:</strong> {html.escape(st.session_state.hints_cache[qid])}</div>',
+                        f'<div class="am-fb-hint"><strong>💡 Pista:</strong> {html.escape(clean_hint)}</div>',
                         unsafe_allow_html=True,
                     )
 
@@ -1726,13 +1733,18 @@ if st.session_state.view == "exam":
                                         unsafe_allow_html=True,
                                     )
                                     live_box = st.empty()
-                                    for kind, piece in ag.stream_question_tutor(
-                                        q=q,
-                                        solution=st.session_state.cache_sol.get(qid),
-                                        history=side_msgs[:-1],
-                                        user_question=prompt_side,
-                                        already_answered=(checked_state is not None),
-                                    ):
+                                    if hasattr(ag, "stream_question_tutor"):
+                                        tutor_iter = ag.stream_question_tutor(
+                                            q=q,
+                                            solution=st.session_state.cache_sol.get(qid),
+                                            history=side_msgs[:-1],
+                                            user_question=prompt_side,
+                                            already_answered=(checked_state is not None),
+                                        )
+                                    else:
+                                        fallback_ans = ag.ask_about_question(q, st.session_state.cache_sol.get(qid), prompt_side)
+                                        tutor_iter = iter([("content", fallback_ans)])
+                                    for kind, piece in tutor_iter:
                                         if kind == "content":
                                             acc_reply += piece
                                             live_box.markdown(

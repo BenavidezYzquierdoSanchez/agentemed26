@@ -306,6 +306,71 @@ class DeepSeekMedicalAgent:
             raise RuntimeError(self._friendly_error(exc)) from exc
 
 
+
+    def stream_question_tutor(
+        self,
+        q: dict[str, Any],
+        solution: dict[str, Any] | None,
+        history: list[dict[str, str]],
+        user_question: str,
+        already_answered: bool = False,
+    ) -> Iterator[tuple[str, str]]:
+        """
+        Chat contextual en tiempo real para el panel lateral 'Tutor Socrático en Vivo'.
+        Conoce la pregunta activa, sus opciones y (si existe) la solución/contexto ya calculado.
+        """
+        sol_ctx = ""
+        if solution:
+            sol_ctx = (
+                f"\nClave experta de referencia: {solution.get('clave_correcta')}\n"
+                f"Contexto clínico: {(solution.get('contexto_clinico') or '')[:1000]}"
+            )
+        elif q.get("clave_oficial"):
+            sol_ctx = f"\nClave oficial registrada: {q['clave_oficial']}"
+
+        guard_rule = (
+            "Si el estudiante aún NO respondió y pide una pista, NO digas la letra correcta directamente; guíalo con datos pivote."
+            if not already_answered
+            else "El estudiante ya vio la respuesta; profundiza libremente en la respuesta correcta, el contexto clínico y el descarte de las demás opciones."
+        )
+
+        sys_prompt = (
+            "Eres **agentemed (Tutor Socrático en Vivo)**, asistente contextual de medicina (ENAM / Residentado Perú).\n"
+            "Responde de forma clara, didáctica, concisa y estructurada en español sobre la pregunta que el estudiante tiene en pantalla.\n"
+            f"{guard_rule}\n"
+            "Usa negritas para resaltar conceptos clave y cita criterios diagnósticos o normas MINSA Perú cuando aplique.\n\n"
+            f"=== PREGUNTA ACTUAL EN PANTALLA ===\n{format_question_prompt(q)}{sol_ctx}"
+        )
+
+        messages: list[dict[str, str]] = [{"role": "system", "content": sys_prompt}]
+        for turn in history[-8:]:
+            messages.append({"role": turn["role"], "content": turn["content"]})
+        messages.append({"role": "user", "content": user_question})
+
+        kwargs: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "max_tokens": 1100,
+            "stream": True,
+        }
+        if self.model == "deepseek-chat":
+            kwargs["temperature"] = 0.25
+
+        try:
+            stream = self.client.chat.completions.create(**kwargs)
+            for chunk in stream:
+                if not chunk.choices:
+                    continue
+                delta = chunk.choices[0].delta
+                r_chunk = getattr(delta, "reasoning_content", None)
+                if r_chunk:
+                    yield ("reasoning", r_chunk)
+                c_chunk = getattr(delta, "content", None)
+                if c_chunk:
+                    yield ("content", c_chunk)
+        except Exception as exc:
+            raise RuntimeError(self._friendly_error(exc)) from exc
+
     def ask_about_question(
         self,
         q: dict[str, Any],
