@@ -3,8 +3,8 @@ Agente IA Médico de `agentemed` potenciado por DeepSeek API
 (`deepseek-chat` V3 y `deepseek-reasoner` R1).
 
 Capacidades:
-1. Chat Clínico RAG: responde preguntas libres o pegadas entregando SIEMPRE
-   la respuesta correcta y el contexto clínico completo de cada pregunta.
+1. Chat Clínico RAG en streaming en tiempo real (estilo Gemini / ChatGPT):
+   entrega respuesta correcta + contexto clínico completo de cada pregunta.
 2. Resolución estructurada JSON para tutoría y calificación automática.
 3. Pista Socrática Interactiva: orienta al estudiante sin revelar la clave.
 4. Generador de Casos Clínicos Gemelos para aprendizaje activo.
@@ -17,7 +17,7 @@ import json
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any
+from typing import Any, Iterator
 
 from openai import OpenAI
 
@@ -72,6 +72,50 @@ def format_question_prompt(q: dict[str, Any]) -> str:
     )
 
 
+def _build_chat_messages(
+    user_query: str,
+    retrieved_questions: list[dict[str, Any]],
+    history: list[dict[str, str]],
+) -> list[dict[str, str]]:
+    ctx_blocks = []
+    for idx, q in enumerate(retrieved_questions, 1):
+        opts = "\n".join(f"  {k}. {v}" for k, v in sorted(q.get("opciones", {}).items()))
+        key_str = f" | Clave oficial: {q['clave_oficial']}" if q.get("clave_oficial") else ""
+        ctx_blocks.append(
+            f"--- [Banco #{idx}] {q.get('examen')} · Pregunta #{q.get('numero')} "
+            f"({q.get('especialidad')}, {q.get('anio')}){key_str} ---\n"
+            f"{q.get('enunciado')}\n{opts}"
+        )
+
+    bank_ctx = (
+        "\n\n".join(ctx_blocks)
+        if ctx_blocks
+        else "No hubo coincidencias exactas en el banco; responde usando tu conocimiento médico experto (MINSA Perú / Harrison / Nelson / Williams)."
+    )
+
+    sys_prompt = (
+        "Eres **agentemed**, asistente médico experto en exámenes ENAM (ASPEFAM) y Residentado Médico (CONAREME / EXUN Perú).\n"
+        "Responde de forma clara, moderna, elegante y altamente didáctica, usando las preguntas oficiales recuperadas "
+        "del banco de 4,420 preguntas adjunto.\n\n"
+        "ESTRUCTURA OBLIGATORIA PARA CADA PREGUNTA:\n"
+        "- **📌 Pregunta / Fuente:** Cita exacta del examen y número (ej. *CONAREME 2025 - Prueba A #14*) si proviene del banco.\n"
+        "- **✅ Respuesta correcta:** Alternativa y respuesta directa.\n"
+        "- **🩺 Contexto clínico:** Explicación clara de la fisiopatología, criterios diagnósticos, norma técnica MINSA Perú o guía vigente.\n"
+        "- **🔎 Descarte rápido:** Por qué se descartan las otras opciones (breve y al grano).\n"
+        "- **💎 Perla de examen:** 1 regla práctica para recordarlo siempre.\n\n"
+        "Si el usuario pide un tema amplio (ej. preeclampsia, anemia, arritmias), presenta un breve panorama clínico "
+        "y luego analiza los casos oficiales más representativos del banco con su respuesta y contexto. "
+        "Usa Markdown limpio (subtítulos, viñetas, negritas sobrias y tablas si ayudan a comparar). Responde siempre en español.\n\n"
+        f"=== PREGUNTAS RECUPERADAS DEL BANCO OFICIAL ===\n{bank_ctx}"
+    )
+
+    messages: list[dict[str, str]] = [{"role": "system", "content": sys_prompt}]
+    for turn in history[-8:]:
+        messages.append({"role": turn["role"], "content": turn["content"]})
+    messages.append({"role": "user", "content": user_query})
+    return messages
+
+
 class DeepSeekMedicalAgent:
     """Agente clínico multi-modo sobre la API oficial de DeepSeek."""
 
@@ -104,66 +148,56 @@ class DeepSeekMedicalAgent:
             return "Límite de peticiones alcanzado (Error 429). Espera unos segundos e intenta de nuevo."
         return f"Error al comunicarse con DeepSeek API: {msg}"
 
+    def stream_chat_qa_with_context(
+        self,
+        user_query: str,
+        retrieved_questions: list[dict[str, Any]],
+        history: list[dict[str, str]],
+    ) -> Iterator[tuple[str, str]]:
+        """
+        Transmite en tiempo real la respuesta de DeepSeek (estilo Gemini / ChatGPT).
+        Emite tuplas `(tipo, texto)` donde `tipo` es `"reasoning"` o `"content"`.
+        """
+        messages = _build_chat_messages(user_query, retrieved_questions, history)
+        kwargs: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "max_tokens": 2600,
+            "stream": True,
+        }
+        if self.model == "deepseek-chat":
+            kwargs["temperature"] = 0.25
+
+        try:
+            stream = self.client.chat.completions.create(**kwargs)
+            for chunk in stream:
+                if not chunk.choices:
+                    continue
+                delta = chunk.choices[0].delta
+                r_chunk = getattr(delta, "reasoning_content", None)
+                if r_chunk:
+                    yield ("reasoning", r_chunk)
+                c_chunk = getattr(delta, "content", None)
+                if c_chunk:
+                    yield ("content", c_chunk)
+        except Exception as exc:
+            raise RuntimeError(self._friendly_error(exc)) from exc
+
     def chat_qa_with_context(
         self,
         user_query: str,
         retrieved_questions: list[dict[str, Any]],
         history: list[dict[str, str]],
     ) -> tuple[str, str | None]:
-        """
-        Modo Chat principal de agentemed:
-        Responde preguntas del usuario (temas, casos pegados o consultas sobre exámenes)
-        entregando SIEMPRE la respuesta correcta y el contexto clínico detallado de cada pregunta.
-        """
-        ctx_blocks = []
-        for idx, q in enumerate(retrieved_questions, 1):
-            opts = "\n".join(f"  {k}. {v}" for k, v in sorted(q.get("opciones", {}).items()))
-            key_str = f" | Clave oficial: {q['clave_oficial']}" if q.get("clave_oficial") else ""
-            ctx_blocks.append(
-                f"--- [Banco #{idx}] {q.get('examen')} · Pregunta #{q.get('numero')} "
-                f"({q.get('especialidad')}, {q.get('anio')}){key_str} ---\n"
-                f"{q.get('enunciado')}\n{opts}"
-            )
-
-        bank_ctx = (
-            "\n\n".join(ctx_blocks)
-            if ctx_blocks
-            else "No hubo coincidencias exactas en el banco; responde usando tu conocimiento médico experto (MINSA Perú / Harrison / Nelson / Williams)."
-        )
-
-        sys_prompt = (
-            "Eres **agentemed**, asistente médico experto en exámenes ENAM (ASPEFAM) y Residentado Médico (CONAREME / EXUN Perú).\n"
-            "Tu misión en este chat es responder las preguntas del estudiante de forma didáctica, estructurada y precisa, "
-            "utilizando las preguntas oficiales recuperadas del banco de 4,420 preguntas que se adjunta abajo.\n\n"
-            "REGLAS DE RESPUESTA OBLIGATORIAS:\n"
-            "1. Para CADA pregunta abordada (ya sea pegada por el usuario o recuperada del banco oficial), presenta siempre:\n"
-            "   - **📌 Pregunta / Fuente:** Cita exacta del examen y número (ej. *CONAREME 2025 - Prueba A #14*) si proviene del banco.\n"
-            "   - **✅ Respuesta Correcta:** Alternativa y respuesta directa.\n"
-            "   - **🩺 Contexto Clínico y Fundamento:** Explicación clara de la fisiopatología, criterios diagnósticos, norma técnica MINSA Perú o guía vigente.\n"
-            "   - **🔎 Por qué se descartan las demás opciones** (breve y directo cuando haya alternativas).\n"
-            "   - **💎 Perla clave para el examen:** 1 frase memorable de alto rendimiento.\n"
-            "2. Si el usuario hace una consulta temática amplia (ej. 'preguntas de preeclampsia' o 'manejo de anemia'), "
-            "analiza los casos más representativos recuperados del banco dando respuesta + contexto de cada uno.\n"
-            "3. Usa formato Markdown limpio con subtítulos claros y negritas moderadas. Responde siempre en español.\n\n"
-            f"=== PREGUNTAS RECUPERADAS DEL BANCO OFICIAL ===\n{bank_ctx}"
-        )
-
-        messages = [{"role": "system", "content": sys_prompt}]
-        for turn in history[-6:]:
-            messages.append({"role": turn["role"], "content": turn["content"]})
-        messages.append({"role": "user", "content": user_query})
-
-        try:
-            resp = self.client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-                max_tokens=2400,
-                **({"temperature": 0.25} if self.model == "deepseek-chat" else {}),
-            )
-            msg = resp.choices[0].message
-            return msg.content or "", getattr(msg, "reasoning_content", None)
-        except Exception as exc:
-            raise RuntimeError(self._friendly_error(exc)) from exc
+        """Versión no-streaming (respaldo)."""
+        content_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        for kind, piece in self.stream_chat_qa_with_context(user_query, retrieved_questions, history):
+            if kind == "reasoning":
+                reasoning_parts.append(piece)
+            else:
+                content_parts.append(piece)
+        return "".join(content_parts), ("".join(reasoning_parts) or None)
 
     def solve_question(self, q: dict[str, Any], model_override: str | None = None) -> dict[str, Any]:
         """Resuelve una pregunta individual devolviendo JSON estructurado con clave y contexto clínico."""
@@ -205,7 +239,6 @@ class DeepSeekMedicalAgent:
                     "bibliografia": [],
                 }
 
-            # Compatibilidad por si el modelo devuelve razonamiento_clinico
             if "contexto_clinico" not in parsed and "razonamiento_clinico" in parsed:
                 parsed["contexto_clinico"] = parsed["razonamiento_clinico"]
             if "perla_examen" not in parsed and "perla_conareme" in parsed:
